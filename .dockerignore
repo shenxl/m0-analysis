@@ -1,0 +1,42 @@
+# M0基线分析系统 - Docker忽略文件
+
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+venv_new/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# 数据文件（通过volume挂载）
+data/
+logs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 环境变量
+.env
+.env.*
+!docker/env.example
+
+# 其他
+*.log
+*.tmp
+.DS_Store
+
+# 旧版脚本目录
+script/
+data_bk/
+

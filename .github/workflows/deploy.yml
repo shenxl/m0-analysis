@@ -1,0 +1,108 @@
+# M0基线分析系统 - 自动部署工作流
+#
+# 触发条件:
+#   - 推送到 main 分支
+#   - 手动触发 (workflow_dispatch)
+#
+# 前置配置 (GitHub Secrets):
+#   - SERVER_HOST: 服务器IP或域名
+#   - SERVER_USER: SSH用户名
+#   - SERVER_SSH_KEY: SSH私钥内容
+#   - DEEPSEEK_API_KEY: DeepSeek API密钥
+
+name: Deploy to Server
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'requirements.txt'
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - 'docker/**'
+  workflow_dispatch:
+    inputs:
+      run_analysis:
+        description: '部署后运行分析 (患者数量)'
+        required: false
+        default: '0'
+        type: string
+
+env:
+  REMOTE_PATH: /opt/m0-analysis
+  DOCKER_IMAGE: m0-analysis:latest
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SERVER_SSH_KEY }}
+
+      - name: Add server to known hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Deploy code to server
+        run: |
+          rsync -avz --delete --progress \
+            --exclude '.git/' \
+            --exclude '__pycache__/' \
+            --exclude 'venv*/' \
+            --exclude 'data/processed/' \
+            --exclude 'data/output/' \
+            --exclude 'logs/' \
+            --exclude '.env' \
+            --exclude 'downloads/' \
+            ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ env.REMOTE_PATH }}/
+
+      - name: Build Docker image on server
+        run: |
+          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} << 'ENDSSH'
+          cd ${{ env.REMOTE_PATH }}
+          
+          # 确保.env存在
+          if [ ! -f .env ]; then
+            cp docker/env.example .env
+            echo "警告: 请配置.env文件中的API密钥"
+          fi
+          
+          # 构建镜像
+          docker build -t ${{ env.DOCKER_IMAGE }} .
+          
+          echo "✓ 镜像构建完成"
+          ENDSSH
+
+      - name: Run analysis (optional)
+        if: ${{ github.event.inputs.run_analysis != '0' && github.event.inputs.run_analysis != '' }}
+        run: |
+          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} << 'ENDSSH'
+          cd ${{ env.REMOTE_PATH }}
+          
+          echo "开始分析 ${{ github.event.inputs.run_analysis }} 个患者..."
+          ./docker/run.sh batch -n ${{ github.event.inputs.run_analysis }} -w 5
+          
+          echo "✓ 分析完成"
+          ENDSSH
+
+      - name: Deployment summary
+        run: |
+          echo "=========================================="
+          echo "✓ 部署完成"
+          echo "=========================================="
+          echo "服务器: ${{ secrets.SERVER_HOST }}"
+          echo "路径: ${{ env.REMOTE_PATH }}"
+          echo ""
+          echo "手动运行命令:"
+          echo "  ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}"
+          echo "  cd ${{ env.REMOTE_PATH }}"
+          echo "  ./docker/run.sh batch -n 100 -w 5"
+

@@ -1,0 +1,51 @@
+# M0基线分析系统 Docker Compose配置
+# 
+# 用法:
+#   docker-compose run --rm m0 merge              # 合并数据
+#   docker-compose run --rm m0 batch -n 100 -w 5  # 批量分析
+#   docker-compose run --rm m0 report             # 生成报告
+
+version: '3.8'
+
+services:
+  m0:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: m0-analysis:latest
+    container_name: m0-analysis
+    
+    # 环境变量
+    environment:
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+      - DEEPSEEK_API_BASE_URL=${DEEPSEEK_API_BASE_URL:-https://api.deepseek.com}
+      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
+      - DEEPSEEK_TEMPERATURE=${DEEPSEEK_TEMPERATURE:-0.1}
+      - DEEPSEEK_TIMEOUT=${DEEPSEEK_TIMEOUT:-120}
+      - DEEPSEEK_MAX_RETRIES=${DEEPSEEK_MAX_RETRIES:-3}
+    
+    # 挂载数据卷
+    volumes:
+      # 原始数据（只读）
+      - ./data:/app/data:rw
+      # 日志
+      - ./logs:/app/logs:rw
+    
+    # 网络配置
+    networks:
+      - m0-network
+    
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          # cpus: '4'
+          memory: 8G
+        reservations:
+          # cpus: '2'
+          memory: 4G
+
+networks:
+  m0-network:
+    driver: bridge
+
